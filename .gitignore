@@ -1,0 +1,5 @@
+# Build-Ergebnisse und Laufzeitdaten
+*.exe
+Daten/
+absturz.txt
+*.tmp
