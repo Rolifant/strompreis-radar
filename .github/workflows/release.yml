@@ -1,0 +1,50 @@
+name: Build und Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bauen mit dem C#-Compiler aus dem .NET Framework
+        shell: cmd
+        run: build.cmd < NUL
+
+      - name: Starttest (rendert das Dashboard in eine PNG-Datei)
+        shell: pwsh
+        run: |
+          if (!(Test-Path StrompreisRadar.exe)) { throw "StrompreisRadar.exe fehlt" }
+          $p = Start-Process -FilePath .\StrompreisRadar.exe -ArgumentList '--shot', 'starttest.png', '--size', '1200x780' -PassThru -Wait
+          if (Test-Path absturz.txt) { Get-Content absturz.txt; throw "Absturz beim Start" }
+          if ($p.ExitCode -ne 0) { throw "Exitcode $($p.ExitCode)" }
+          if (!(Test-Path starttest.png)) { throw "Keine Testgrafik erzeugt" }
+          Get-Content Daten\protokoll.txt -ErrorAction SilentlyContinue
+          (Get-FileHash StrompreisRadar.exe -Algorithm SHA256).Hash
+
+      - name: Testergebnis ablegen
+        uses: actions/upload-artifact@v4
+        with:
+          name: starttest
+          path: |
+            starttest.png
+            StrompreisRadar.exe
+
+      - name: Release veröffentlichen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash StrompreisRadar.exe -Algorithm SHA256).Hash
+          $notes = (Get-Content docs/release-notes.md -Raw -Encoding UTF8) + "`n`nSHA-256 der exe: ``$hash``"
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          gh release create $env:GITHUB_REF_NAME StrompreisRadar.exe --title "Strompreis-Radar $version" --notes "$notes"
